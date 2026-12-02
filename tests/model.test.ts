@@ -36,6 +36,21 @@ describe('S3 navigation', () => {
 });
 
 describe('file list', () => {
+  it('sorts recursive search results by file name before their parent path', () => {
+    const entries: Entry[] = [
+      { ...file('a-parent/z10.txt'), key: 'root/a-parent/z10.txt' },
+      { ...file('z-parent/a2.txt'), key: 'root/z-parent/a2.txt' },
+      { ...file('b-parent/a10.txt'), key: 'root/b-parent/a10.txt' },
+      { ...file('c-parent/a2.txt'), key: 'root/c-parent/a2.txt' },
+    ];
+    expect(getVisibleEntries(entries, '', 'name', 'asc').map(item => item.key)).toEqual([
+      'root/c-parent/a2.txt', 'root/z-parent/a2.txt', 'root/b-parent/a10.txt', 'root/a-parent/z10.txt',
+    ]);
+    expect(getVisibleEntries(entries, '', 'name', 'desc').map(item => item.key)).toEqual([
+      'root/a-parent/z10.txt', 'root/b-parent/a10.txt', 'root/z-parent/a2.txt', 'root/c-parent/a2.txt',
+    ]);
+  });
+
   it('sorts names and kinds across files and folders, and puts folders last for size and date', () => {
     const entries: Entry[] = [
       { ...file('z-folder'), kind: 'folder', stats: { totalSize: 1, fileCount: 1, updatedAt: '2026-01-03T00:00:00Z', durationMs: 1 } },

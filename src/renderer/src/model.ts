@@ -38,6 +38,11 @@ export type SortColumn = 'name' | 'size' | 'kind' | 'modified';
 export type SortDirection = 'asc' | 'desc';
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
+function sortName(entry: Entry): string {
+  const end = entry.name.endsWith('/') ? entry.name.length - 1 : entry.name.length;
+  return entry.name.slice(entry.name.lastIndexOf('/', end - 1) + 1, end);
+}
+
 export function getVisibleEntries(entries: Entry[], query: string, column: SortColumn, direction: SortDirection, match: SearchMatch = 'contains'): Entry[] {
   const filter = query.toLocaleLowerCase();
   let regex: RegExp | null = null;
@@ -60,7 +65,8 @@ export function getVisibleEntries(entries: Entry[], query: string, column: SortC
       return (left.localeCompare(right) || collator.compare(a.name, b.name)) * (direction === 'asc' ? 1 : -1);
     }
     let order = 0;
-    if (column === 'size') order = (a.size ?? -1) - (b.size ?? -1);
+    if (column === 'name') order = collator.compare(sortName(a), sortName(b));
+    else if (column === 'size') order = (a.size ?? -1) - (b.size ?? -1);
     else if (column === 'kind') order = collator.compare(fileKind(a), fileKind(b));
     return (order || collator.compare(a.name, b.name)) * (direction === 'asc' ? 1 : -1);
   });
