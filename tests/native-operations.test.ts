@@ -126,6 +126,17 @@ describe('native S3 operations', () => {
     expect(requests.filter(request => request.includes('?delete')).length).toBe(1);
   });
 
+  it('deletes an uploaded empty folder marker with a single-object request', async () => {
+    const { connection, objects, requests } = await fixture();
+    const runner = new OperationRunner({}); runners.push(runner);
+    expect(await runner.run('upload', { connection, key: 'root/empty/', kind: 'folder' }).promise).toEqual({ bytes: 0 });
+    expect(objects.get('root/empty/')?.length).toBe(0);
+    expect(await runner.run('delete', { connection, key: 'root/empty/', kind: 'folder' }).promise).toEqual({ deleted: 1 });
+    expect(objects.has('root/empty/')).toBe(false);
+    expect(requests.filter(request => request.startsWith('DELETE ')).map(request => request.split('?')[0])).toEqual(['DELETE /bucket/root/empty/']);
+    expect(requests.some(request => request.includes('?delete'))).toBe(false);
+  });
+
   it('does not report success when the service ignores a delete', async () => {
     const { connection, objects } = await fixture('root/stubborn.txt');
     objects.set('root/stubborn.txt', Buffer.from('x'));

@@ -310,12 +310,13 @@ async function verifyDeleted(client: S3Client, connection: WorkerConnection, key
 
 async function remove(client: S3Client, connection: WorkerConnection, key: string, kind: 'file' | 'folder', signal: AbortSignal, objects?: ManifestObject[]): Promise<{ deleted: number }> {
   const keys = kind === 'folder' ? [...new Set((objects ?? await scan(client, connection, key, signal)).map(item => item.key))] : [key];
+  const markerOnly = kind === 'folder' && keys.length === 1 && keys[0] === key;
   let attempted = false, deleted = 0;
   try {
     for (let offset = 0; offset < keys.length; offset += 1000) {
       check(signal); attempted = true;
       const batch = keys.slice(offset, offset + 1000);
-      if (kind === 'file') await client.send(new DeleteObjectCommand({ Bucket: connection.bucket, Key: key }), { abortSignal: signal });
+      if (kind === 'file' || markerOnly) await client.send(new DeleteObjectCommand({ Bucket: connection.bucket, Key: batch[0] }), { abortSignal: signal });
       else {
         const command = new DeleteObjectsCommand({ Bucket: connection.bucket, Delete: { Objects: batch.map(Key => ({ Key })), Quiet: true } });
         command.middlewareStack.add(next => async args => {
