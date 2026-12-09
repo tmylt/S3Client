@@ -82,6 +82,26 @@ describe('permission-controlled file actions', () => {
     expect(bridge.upload).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+  it('uploads into an edited S3 folder even when that folder does not exist yet', async () => {
+    const client = { ...connection, prefix: 'root/', uriScheme: 'oss', permissions: { download: true, upload: true, delete: false } };
+    const { bridge } = api(client);
+    bridge.uploadSources.mockResolvedValue({ directory: '/local', parent: '/', entries: [{ name: 'report.txt', path: '/local/report.txt', kind: 'file' }] });
+    render(createElement(App));
+    fireEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+    const chooser = await screen.findByRole('dialog', { name: 'Upload' });
+    const destination = within(chooser).getByRole('textbox', { name: 'Upload destination S3 folder' });
+    expect((destination as HTMLInputElement).value).toBe('oss://bucket/root/');
+    fireEvent.click(await within(chooser).findByRole('checkbox', { name: 'Select report.txt' }));
+
+    fireEvent.change(destination, { target: { value: 'oss://bucket/outside/new' } });
+    fireEvent.click(within(chooser).getByRole('button', { name: 'Upload' }));
+    expect(within(chooser).getByRole('alert').textContent).toContain('inside this connection');
+    expect(bridge.upload).not.toHaveBeenCalled();
+
+    fireEvent.change(destination, { target: { value: 'oss://bucket/root/new/deep' } });
+    fireEvent.click(within(chooser).getByRole('button', { name: 'Upload' }));
+    await waitFor(() => expect(bridge.upload).toHaveBeenCalledExactlyOnceWith('a', 'root/new/deep/', ['/local/report.txt']));
+  });
   it('defaults to download on every file and folder and opens the native chooser without navigating', async () => {
     const { bridge } = api(); render(createElement(App));
     const button = await screen.findByRole('button', { name: 'Download folder' });
@@ -324,6 +344,41 @@ describe('transfer panel', () => {
     expect(within(dialog).queryByText(/left|Estimating|Finishing/)).toBeNull();
     emit({ ...snapshot, tasks: [{ ...item, status: 'paused' }] });
     expect(within(dialog).queryByText(/left|Estimating|Finishing/)).toBeNull();
+  });
+  it.each(['download', 'upload'] as const)('filters %s rows by status and file-name prefix', async direction => {
+    const snapshot: TransferSnapshot = { ...emptyTransferSnapshot(), tasks: [
+      task({ id: 'running', direction, status: 'running', relativePath: 'nested/bag-001.db' }),
+      task({ id: 'completed', direction, status: 'completed', relativePath: 'other/bag-002.db' }),
+      task({ id: 'other', direction, status: 'failed', relativePath: 'nested/other-bag-003.db' }),
+    ], preparations: [{ id: 'preparing', direction, connectionId: 'a', name: 'bag-scan', status: 'preparing' }] };
+    api(connection, snapshot);
+    render(createElement(App));
+    fireEvent.click(await screen.findByRole('button', { name: direction === 'download' ? /Downloads/ : /Uploads/ }));
+    const dialog = await screen.findByRole('dialog', { name: direction === 'download' ? 'Downloads' : 'Uploads' });
+    const status = within(dialog).getByRole('combobox', { name: 'Filter by status' });
+    const name = within(dialog).getByRole('textbox', { name: 'Filter by file name' });
+    const labels = () => within(dialog).queryAllByRole('article').map(item => item.getAttribute('aria-label'));
+
+    fireEvent.change(name, { target: { value: 'BAG-' } });
+    expect(labels()).toEqual(['bag-scan', 'nested/bag-001.db', 'other/bag-002.db']);
+    fireEvent.change(status, { target: { value: 'completed' } });
+    expect(labels()).toEqual(['other/bag-002.db']);
+    fireEvent.change(status, { target: { value: 'preparing' } });
+    expect(labels()).toEqual(['bag-scan']);
+    fireEvent.change(name, { target: { value: '001' } });
+    expect(labels()).toEqual([]);
+    expect(within(dialog).getByText('No transfers match these filters.')).toBeTruthy();
+  });
+  it('filters all transfer rows before pagination and starts at the first matching page', async () => {
+    const snapshot: TransferSnapshot = { ...emptyTransferSnapshot(), tasks: Array.from({ length: 51 }, (_, index) => task({ id: String(index), relativePath: index === 50 ? 'nested/bag-target.db' : `file-${index}.txt` })) };
+    api(connection, snapshot);
+    render(createElement(App));
+    fireEvent.click(await screen.findByRole('button', { name: /Downloads/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Downloads' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next page' }));
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Filter by file name' }), { target: { value: 'bag-' } });
+    expect(within(dialog).getByRole('article', { name: 'nested/bag-target.db' })).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Next page' })).toBeNull();
   });
   it('shows progress and preparation, supports controls, traps focus, and restores the opener', async () => {
     const snapshot = { ...emptyTransferSnapshot(), tasks: [task(), task({ id: 'paused', relativePath: 'paused.txt', status: 'paused', transferred: 0 }), task({ id: 'done', relativePath: 'done.txt', status: 'completed', transferred: 100 })], preparations: [{ id: 'scan', direction: 'download' as const, connectionId: 'a', name: 'folder', status: 'preparing' as const }] };

@@ -129,7 +129,7 @@ Use row checkboxes to download several files or folders with one destination cho
 
 ### Upload
 
-Enable **Allow uploads** in the connection settings. Click **Upload** above the list to open the app's file chooser. Select files, folders, or both with checkboxes, then click **Upload** in the chooser. A folder upload preserves its root folder, nested files, and empty folders. You can enter a local folder path and click **Go** to browse there. Uploading to an existing S3 key replaces its current contents.
+Enable **Allow uploads** in the connection settings. Click **Upload** above the list to open the app's file chooser. The **Upload destination S3 folder** field starts at the current folder. Edit its URI to upload somewhere else inside the connection's configured prefix; the folder can be new, and a final `/` is optional. Select files, folders, or both with checkboxes, then click **Upload** in the chooser. A folder upload preserves its root folder, nested files, and empty folders. You can enter a local folder path and click **Go** to browse there. Uploading to an existing S3 key replaces its current contents.
 
 ### Delete
 
@@ -137,7 +137,7 @@ Enable **Allow deletes** in the connection settings. Click a row's delete icon, 
 
 ### Transfer tasks
 
-The **Downloads** and **Uploads** buttons in the header open separate task lists. Each file shows its status, bytes transferred, percentage, and current attempt's speed. The lists offer **Start**, **Stop**, and **Cancel** per task, plus **Start all**, **Stop all**, and **Cancel all**. You can set 1 to 8 concurrent tasks per direction; the default is 1.
+The **Downloads** and **Uploads** buttons in the header open separate task lists. Each file shows its status, bytes transferred, percentage, and current attempt's speed. Filter either list by status and by the start of a file or folder name; the name filter ignores case and matches the final name rather than its parent path. Filters apply across all task pages. The lists offer **Start**, **Stop**, and **Cancel** per task, plus **Start all**, **Stop all**, and **Cancel all**. These all-task controls and **Clear all** still affect the full list when a filter is active. You can set 1 to 8 concurrent tasks per direction; the default is 1.
 
 Right-click a task row to copy its local file path, S3 URI, local file name, or bare S3 key. Folder preparation rows have no paths to copy until they create file tasks.
 

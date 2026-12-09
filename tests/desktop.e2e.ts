@@ -804,6 +804,40 @@ for (const packaged of [false, true]) test(`drags connections into a saved order
   await expect(page.locator('.root-node.selected .tree-select')).toContainText('Third');
 });
 
+for (const packaged of [false, true]) test(`keeps the connection menu beside its button after scrolling the sidebar (${packaged ? 'packaged' : 'source'})`, async () => {
+  if (packaged) test.skip(!existsSync(packagedExecutable), 'Run npm run pack for the packaged menu test.');
+  const profile = join(directory, `scrolled-connection-menu-${packaged ? 'packaged' : 'source'}`);
+  await mkdir(profile);
+  const page = await launch(packaged, profile);
+  await page.evaluate(async endpoint => {
+    for (let index = 1; index <= 30; index++) {
+      await window.s3.saveConnection({ name: `Connection ${index}`, endpoint, bucket: 'desktop-fixtures', prefix: 'workspace/', region: null, accessKey: 'test-access', secretKey: 'test-secret' });
+    }
+  }, endpoint);
+  await page.reload();
+
+  const tree = page.getByRole('navigation', { name: 'Storage connections' });
+  await expect(tree.locator('.root-node')).toHaveCount(30);
+  await tree.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  const scrollTop = await tree.evaluate(element => element.scrollTop);
+  expect(scrollTop).toBeGreaterThan(0);
+
+  const trigger = page.getByRole('button', { name: 'Manage Connection 30' });
+  await trigger.click();
+  expect(await tree.evaluate(element => element.scrollTop)).toBe(scrollTop);
+  const menu = page.getByRole('menu');
+  const buttonBox = await trigger.boundingBox();
+  const menuBox = await menu.boundingBox();
+  if (!buttonBox || !menuBox) throw new Error('Missing connection menu geometry.');
+  const gapBelow = menuBox.y - (buttonBox.y + buttonBox.height);
+  const gapAbove = buttonBox.y - (menuBox.y + menuBox.height);
+  expect(gapBelow >= -2 && gapBelow <= 8 || gapAbove >= -2 && gapAbove <= 8, JSON.stringify({ buttonBox, menuBox })).toBe(true);
+  expect(menuBox.y).toBeGreaterThanOrEqual(0);
+  expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(await page.evaluate(() => window.innerHeight));
+  await menu.getByRole('menuitem', { name: 'Edit connection' }).click();
+  await expect(page.getByRole('dialog', { name: 'Edit connection' })).toBeVisible();
+});
+
 for (const packaged of [false, true]) test(`uses a connection page size across folders and restores its default on restart (${packaged ? 'packaged' : 'source'})`, async () => {
   if (packaged) test.skip(!existsSync(packagedExecutable), 'Run npm run pack for the packaged page-size test.');
   const profile = join(directory, `connection-page-size-${packaged ? 'packaged' : 'source'}`);

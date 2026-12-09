@@ -232,9 +232,9 @@ export default function App() {
       setBulkBusy(null);
     }
   };
-  const upload = async (paths: string[]) => {
+  const upload = async (paths: string[], destinationPrefix: string) => {
     if (!connection || !location) return;
-    const groupId = await window.s3.upload(connection.id, location.prefix, paths);
+    const groupId = await window.s3.upload(connection.id, destinationPrefix, paths);
     setUploadOpen(false);
     if (groupId !== null) setTransferDirection('upload');
   };
@@ -366,7 +366,7 @@ export default function App() {
       {transferDirection && <TransferPanel key={transferDirection} direction={transferDirection} snapshot={transfers.snapshot} uriSchemes={Object.fromEntries(browser.connections.map(item => [item.id, item.uriScheme || 's3']))} error={transfers.error} onClose={closeTransfers} onControl={transfers.control} onControlAll={transfers.controlAll} onRemove={transfers.remove} onClear={transfers.clear} onConcurrency={transfers.setConcurrency} onCopy={copy} />}
       {video && <VideoPlayer key={`${video.connectionId}:${video.key}`} connectionId={video.connectionId} objectKey={video.key} name={video.name} onClose={() => setVideo(null)} />}
       {dialog && <ConnectionDialog connection={dialog.connection} secureStorage={browser.secureStorage} onSave={save} onClose={closeDialog} />}
-      {uploadOpen && connection && location && <UploadDialog connectionId={connection.id} prefix={location.prefix} destination={storageUri(connection, location.prefix)} onUpload={upload} onClose={closeUpload} />}
+      {uploadOpen && connection && location && <UploadDialog connection={connection} prefix={location.prefix} onUpload={upload} onClose={closeUpload} />}
       {copyTarget && <CopyDialog key={`${copyTarget.connection.id}:${copyTarget.entry.key}`} connection={copyTarget.connection} entry={copyTarget.entry} onCopy={copyEntry} onClose={() => setCopyTarget(null)} />}
       {renameTarget && <RenameDialog key={`${renameTarget.connection.id}:${renameTarget.entry.key}`} connection={renameTarget.connection} entry={renameTarget.entry} onRename={renameEntry} onClose={() => setRenameTarget(null)} />}
       {statsHistoryTarget && <StatsHistoryDialog key={`${statsHistoryTarget.connection.id}:${statsHistoryTarget.entry.key}`} connection={statsHistoryTarget.connection} entry={statsHistoryTarget.entry} onClose={() => setStatsHistoryTarget(null)} />}

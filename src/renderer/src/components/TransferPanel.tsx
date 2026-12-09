@@ -21,6 +21,10 @@ interface Props {
 }
 const PAGE_SIZE = 50;
 const statusLabels = { queued: 'Queued', running: 'Transferring', paused: 'Stopped', completed: 'Completed', cancelled: 'Cancelled', failed: 'Failed' };
+const statusOptions = [
+  ['all', 'All statuses'], ['preparing', 'Scanning'], ['queued', 'Queued'], ['running', 'Transferring'],
+  ['paused', 'Stopped'], ['completed', 'Completed'], ['failed', 'Failed'], ['cancelled', 'Cancelled'],
+] as const;
 const localFileName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
 
 export function TransferPanel({ direction, snapshot, uriSchemes, error, onClose, onControl, onControlAll, onRemove, onClear, onConcurrency, onCopy }: Props) {
@@ -28,6 +32,8 @@ export function TransferPanel({ direction, snapshot, uriSchemes, error, onClose,
   const menuTrigger = useRef<HTMLElement | null>(null);
   const [copyTarget, setCopyTarget] = useState<{ id: string; x: number; y: number } | null>(null);
   const [page, setPage] = useState(0);
+  const [statusFilter, setStatusFilter] = useState<TransferTask['status'] | TransferPreparation['status'] | 'all'>('all');
+  const [namePrefix, setNamePrefix] = useState('');
   const [removing, setRemoving] = useState(new Set<string>());
   const removingRef = useRef(new Set<string>());
   const [clearing, setClearing] = useState(false);
@@ -36,9 +42,12 @@ export function TransferPanel({ direction, snapshot, uriSchemes, error, onClose,
   const preparations = snapshot.preparations.filter(item => item.direction === direction);
   const tasks = snapshot.tasks.filter(item => item.direction === direction);
   const rows: (TransferTask | TransferPreparation)[] = [...preparations, ...tasks];
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const namePrefixLower = namePrefix.toLocaleLowerCase();
+  const filteredRows = rows.filter(item => (statusFilter === 'all' || item.status === statusFilter) &&
+    localFileName('relativePath' in item ? item.relativePath : item.name).toLocaleLowerCase().startsWith(namePrefixLower));
+  const pages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
   const currentPage = Math.min(page, pages - 1);
-  const visibleRows = rows.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
+  const visibleRows = filteredRows.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
   const copyTask = copyTarget ? visibleRows.find((item): item is TransferTask => item.id === copyTarget.id && 'relativePath' in item) : undefined;
   const closeCopyMenu = useCallback((restoreFocus: boolean) => { setCopyTarget(null); if (restoreFocus) menuTrigger.current?.focus(); }, []);
   useEffect(() => { setPage(current => Math.min(current, pages - 1)); }, [pages]);
@@ -84,10 +93,11 @@ export function TransferPanel({ direction, snapshot, uriSchemes, error, onClose,
     <div ref={dialog} className="transfer-panel" role="dialog" aria-modal="true" aria-labelledby="transfer-title">
       <header className="transfer-heading"><div className="transfer-title">{direction === 'download' ? <ArrowDownToLine size={21} /> : <ArrowUpFromLine size={21} />}<h2 id="transfer-title">{title}</h2><span>{rows.length.toLocaleString()} items</span></div><button className="icon-button" aria-label="Close transfer panel" onClick={onClose}><X size={18} /></button></header>
       <div className="transfer-controls"><div className="transfer-batch-actions">{(['start', 'stop', 'cancel'] as const).map(action => <button key={action} className="button secondary" disabled={clearing} onClick={() => void onControlAll(direction, action)}>{action[0].toUpperCase() + action.slice(1)} all</button>)}<button className="button secondary transfer-clear" disabled={!rows.length || clearing || removing.size > 0} onClick={() => void clear()}><Trash2 size={12} />{clearing ? 'Clearing…' : 'Clear all'}</button></div><label>Concurrent {title.toLowerCase()}<select aria-label={`Concurrent ${title.toLowerCase()}`} disabled={clearing} value={snapshot.concurrency[direction]} onChange={event => void onConcurrency(direction, Number(event.target.value))}>{Array.from({ length: 8 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}</select></label></div>
-      <p className="transfer-hint">{snapshot.paused[direction] ? 'Queue stopped. ' : ''}{direction === 'download' ? 'Stopped or failed files resume from saved bytes when the S3 service supports Range. Otherwise they restart from the beginning. ' : 'Starting a stopped upload transfers that file from the beginning. '}Removing a row cancels its transfer. Clear all lets you keep unfinished tasks or cancel them. Completed files are kept.</p>
+      <div className="transfer-filters"><label>Status<select aria-label="Filter by status" value={statusFilter} onChange={event => { setStatusFilter(event.target.value as typeof statusFilter); setPage(0); }}>{statusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label>File name<input aria-label="Filter by file name" value={namePrefix} onChange={event => { setNamePrefix(event.target.value); setPage(0); }} placeholder="Starts with…" spellCheck={false} autoComplete="off" /></label><span>{filteredRows.length.toLocaleString()} of {rows.length.toLocaleString()} shown</span></div>
+      <p className="transfer-hint">{snapshot.paused[direction] ? 'Queue stopped. ' : ''}{direction === 'download' ? 'Stopped or failed files resume from saved bytes when the S3 service supports Range. Otherwise they restart from the beginning. ' : 'Starting a stopped upload transfers that file from the beginning. '}Removing a row cancels its transfer. Clear all lets you keep unfinished tasks or cancel them. Completed files are kept. Filters only change visible rows; all-task controls still affect the entire list.</p>
       {error && <div className="form-error" role="alert">{error}</div>}
       <div className="transfer-list" aria-label={`${title} tasks`}>
-        {!rows.length && <div className="transfer-empty">No {title.toLowerCase()} yet.</div>}
+        {!rows.length ? <div className="transfer-empty">No {title.toLowerCase()} yet.</div> : !filteredRows.length && <div className="transfer-empty">No transfers match these filters.</div>}
         {visibleRows.map(item => {
           if (!('relativePath' in item)) return <article className="transfer-item" key={item.id} aria-label={item.name}>
             <div className="transfer-item-heading"><strong>{item.name}</strong><div className="transfer-item-tools"><span className={`transfer-status ${item.status}`}>{item.status === 'preparing' ? <><LoaderCircle size={12} className="spin" />Scanning…</> : statusLabels[item.status]}</span>{removeButton(item.id, item.name)}</div></div>

@@ -1,25 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUp, ArrowUpFromLine, ChevronRight, LoaderCircle, X } from 'lucide-react';
-import type { UploadSources } from '../../../shared/types';
+import type { Connection, UploadSources } from '../../../shared/types';
+import { storageUri } from '../../../shared/storage-uri';
 import { EntryIcon } from './EntryIcon';
 
 interface Props {
-  connectionId: string;
+  connection: Connection;
   prefix: string;
-  destination: string;
-  onUpload(paths: string[]): Promise<void>;
+  onUpload(paths: string[], destinationPrefix: string): Promise<void>;
   onClose(): void;
 }
 
 const message = (error: unknown) => error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : 'Unable to open upload sources.';
 
-export function UploadDialog({ connectionId, prefix, destination, onUpload, onClose }: Props) {
+export function UploadDialog({ connection, prefix, onUpload, onClose }: Props) {
   const dialog = useRef<HTMLDivElement>(null);
   const pathInput = useRef<HTMLInputElement>(null);
   const sequence = useRef(0);
   const busyRef = useRef(false);
   const [listing, setListing] = useState<UploadSources>();
   const [path, setPath] = useState('');
+  const [destinationUri, setDestinationUri] = useState(() => storageUri(connection, prefix));
   const [selected, setSelected] = useState(new Set<string>());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -29,12 +30,12 @@ export function UploadDialog({ connectionId, prefix, destination, onUpload, onCl
     const request = ++sequence.current;
     setLoading(true); setError(''); setSelected(new Set()); setListing(undefined);
     try {
-      const result = await window.s3.uploadSources(connectionId, prefix, directory);
+      const result = await window.s3.uploadSources(connection.id, prefix, directory);
       if (sequence.current !== request) return;
       setListing(result); setPath(result.directory);
     } catch (error) { if (sequence.current === request) setError(message(error)); }
     finally { if (sequence.current === request) setLoading(false); }
-  }, [connectionId, prefix]);
+  }, [connection.id, prefix]);
 
   useEffect(() => { void open(); return () => { sequence.current++; }; }, [open]);
   useEffect(() => {
@@ -59,8 +60,16 @@ export function UploadDialog({ connectionId, prefix, destination, onUpload, onCl
 
   const upload = async () => {
     if (busyRef.current || loading || !selected.size) return;
+    const base = storageUri(connection, '');
+    if (!destinationUri.startsWith(base)) { setError('Choose an S3 folder inside this connection.'); return; }
+    const key = destinationUri.slice(base.length);
+    const destinationPrefix = key && !key.endsWith('/') ? `${key}/` : key;
+    if (destinationPrefix.includes('\0') || destinationPrefix.length > 8192 || !destinationPrefix.startsWith(connection.prefix)) {
+      setError('Choose an S3 folder inside this connection.');
+      return;
+    }
     busyRef.current = true; setBusy(true); setError('');
-    try { await onUpload([...selected]); }
+    try { await onUpload([...selected], destinationPrefix); }
     catch (error) { setError(message(error)); }
     finally { busyRef.current = false; setBusy(false); }
   };
@@ -69,7 +78,7 @@ export function UploadDialog({ connectionId, prefix, destination, onUpload, onCl
   return <div className="modal-overlay" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
     <div ref={dialog} className="upload-dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title">
       <header className="upload-heading"><div className="dialog-icon"><ArrowUpFromLine size={24} strokeWidth={1.6} /></div><div><h2 id="upload-title">Upload</h2><p>Choose files or folders. Folder structure will be preserved.</p></div><button className="icon-button" aria-label="Close upload chooser" onClick={onClose} disabled={busy}><X size={18} /></button></header>
-      <p className="upload-destination" title={destination}><span>To</span>{destination}</p>
+      <div className="upload-target"><label htmlFor="upload-destination">Upload destination S3 folder</label><input id="upload-destination" value={destinationUri} onChange={event => { setDestinationUri(event.target.value); setError(''); }} disabled={busy} spellCheck={false} autoComplete="off" /><small>You can enter a folder that does not exist yet.</small></div>
       <form className="upload-location" onSubmit={event => { event.preventDefault(); if (!busy) void open(path); }}>
         <button className="icon-button" type="button" aria-label="Open parent directory" title="Open parent directory" disabled={busy || loading || !listing?.parent} onClick={() => listing?.parent && void open(listing.parent)}><ArrowUp size={17} /></button>
         <label><span className="visually-hidden">Local folder</span><input ref={pathInput} value={path} onChange={event => setPath(event.target.value)} disabled={busy} spellCheck={false} autoComplete="off" /></label>

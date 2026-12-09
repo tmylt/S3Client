@@ -227,6 +227,30 @@ async function state(page: Page, name: string, status: string): Promise<void> {
   await expect(task(page, name).locator('.transfer-status')).toHaveText(status);
 }
 
+for (const packaged of [false, true]) test(`uploads into a typed new S3 folder (${packaged ? 'packaged' : 'source'})`, async () => {
+  if (packaged) test.skip(!existsSync(packagedExecutable), 'Build the packaged application first.');
+  const page = await launch(packaged);
+  await connect(page, 'workspace/', { download: true, upload: true, delete: false });
+  const name = `new-folder-upload-${packaged ? 'packaged' : 'source'}.txt`;
+  const source = join(directory, name);
+  const content = Buffer.from('Uploaded to a new destination');
+  const destination = `workspace/new-target-${packaged ? 'packaged' : 'source'}/nested/`;
+  await writeFile(source, content);
+  expect(await remoteKeys(destination)).toEqual([]);
+
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  const chooser = page.getByRole('dialog', { name: 'Upload', exact: true });
+  const target = chooser.getByRole('textbox', { name: 'Upload destination S3 folder' });
+  await expect(target).toHaveValue(`s3://${bucket}/workspace/`);
+  await target.fill(`s3://${bucket}/${destination.slice(0, -1)}`);
+  await chooser.getByLabel('Local folder', { exact: true }).fill(directory);
+  await chooser.getByRole('button', { name: 'Go', exact: true }).click();
+  await chooser.getByRole('checkbox', { name: `Select ${name}` }).check();
+  await chooser.getByRole('button', { name: 'Upload', exact: true }).click();
+  await state(page, name, 'Completed');
+  expect(await remoteBytes(destination + name)).toEqual(content);
+});
+
 for (const packaged of [false, true]) test(`download task explains when its S3 object was deleted (${packaged ? 'packaged' : 'source'})`, async () => {
   if (packaged) test.skip(!existsSync(packagedExecutable), 'Build the packaged application first.');
   const name = `deleted-before-start-${packaged ? 'packaged' : 'source'}.txt`;

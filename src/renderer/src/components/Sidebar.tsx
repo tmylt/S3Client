@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronRight, Cloud, Copy, Folder, FolderOpen, GripVertical, HardDrive, LoaderCircle, MoreHorizontal, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import type { Connection } from '../../../shared/types';
 import { storageUri } from '../../../shared/storage-uri';
@@ -28,10 +29,26 @@ export function Sidebar(props: Props) {
   const draggedId = useRef<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuTrigger = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    if (!menu || !menuRef.current || !menuTrigger.current) return;
+    const popup = menuRef.current;
+    const trigger = menuTrigger.current;
+    const button = trigger.getBoundingClientRect();
+    const sidebar = trigger.closest('.sidebar')?.getBoundingClientRect();
+    const width = Math.max(150, Math.min((sidebar?.width ?? 250) - 41, window.innerWidth - 16));
+    popup.style.width = `${width}px`;
+    popup.style.left = `${Math.max(8, Math.min((sidebar?.left ?? 0) + 28, window.innerWidth - width - 8))}px`;
+    const height = popup.offsetHeight;
+    const below = button.bottom + 2;
+    const above = button.top - height - 2;
+    popup.style.top = `${below + height <= window.innerHeight - 8 ? below : above >= 8 ? above : Math.max(8, window.innerHeight - height - 8)}px`;
+    popup.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+  }, [menu]);
   useEffect(() => {
     if (!menu) return;
-    menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
     const close = (event: MouseEvent) => { if (!menuRef.current?.contains(event.target as Node)) setMenu(null); };
+    const closeOnScroll = () => setMenu(null);
+    const tree = menuTrigger.current?.closest('.tree');
     const key = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { setMenu(null); menuTrigger.current?.focus(); }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -42,7 +59,8 @@ export function Sidebar(props: Props) {
       }
     };
     document.addEventListener('click', close); document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', key); };
+    tree?.addEventListener('scroll', closeOnScroll); window.addEventListener('resize', closeOnScroll);
+    return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', key); tree?.removeEventListener('scroll', closeOnScroll); window.removeEventListener('resize', closeOnScroll); };
   }, [menu]);
 
   const clearDrag = () => { draggedId.current = null; setDragging(null); setDropTarget(null); };
@@ -77,11 +95,11 @@ export function Sidebar(props: Props) {
         <button className={`icon-button tree-refresh ${state?.loading ? 'busy' : ''}`} aria-label={`Refresh ${name}`} title="Refresh from S3" onClick={() => props.onRefresh(connection.id, prefix)} disabled={state?.loading}>{state?.loading ? <LoaderCircle size={13} className="spin" /> : <RefreshCw size={12} />}</button>
         {root && <button className="icon-button tree-more" aria-label={`Manage ${name}`} aria-haspopup="menu" aria-expanded={menu === connection.id} onClick={event => { event.stopPropagation(); menuTrigger.current = event.currentTarget; setMenu(menu === connection.id ? null : connection.id); }}><MoreHorizontal size={15} /></button>}
       </div>
-      {root && menu === connection.id && <div className="connection-menu" role="menu" ref={menuRef}>
+      {root && menu === connection.id && createPortal(<div className="connection-menu" role="menu" ref={menuRef}>
         <button role="menuitem" onClick={() => { setMenu(null); props.onEdit(connection); }}><Pencil size={14} />Edit connection</button>
         <button role="menuitem" onClick={() => { setMenu(null); props.onCopy(connection); }}><Copy size={14} />Copy connection</button>
         <button role="menuitem" className="danger" onClick={() => { setMenu(null); props.onRemove(connection); }}><Trash2 size={14} />Remove connection</button>
-      </div>}
+      </div>, document.body)}
       {open && <div className="tree-children">
         {(state?.folders ?? state?.entries.filter(entry => entry.kind === 'folder') ?? []).map(entry => renderNode(connection, entry.key, entry.name, depth + 1, false))}
         {state?.error && <div className="tree-notice error" style={{ paddingLeft: 31 + depth * 17 }} title={state.error}>Couldn’t load folders <button onClick={() => props.onRefresh(connection.id, prefix)}>Retry</button></div>}
