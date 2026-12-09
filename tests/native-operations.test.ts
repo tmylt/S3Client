@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { once } from 'node:events';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -25,7 +26,7 @@ async function fixture(ignoredDeleteKey?: string) {
     requests.push(`${request.method} ${url.pathname}${url.search}`);
     const key = decodeURIComponent(url.pathname.replace(/^\/bucket\//, ''));
     const body: Buffer[] = [];
-    if (request.method === 'PUT' || request.method === 'POST' && url.searchParams.has('uploadId')) for await (const chunk of request) body.push(Buffer.from(chunk));
+    if (request.method === 'PUT' || request.method === 'POST' && (url.searchParams.has('uploadId') || url.searchParams.has('delete'))) for await (const chunk of request) body.push(Buffer.from(chunk));
     else request.resume();
     const data = Buffer.concat(body);
     if (url.searchParams.get('list-type') === '2') {
@@ -33,6 +34,17 @@ async function fixture(ignoredDeleteKey?: string) {
       const contents = [...objects].filter(([name]) => name.startsWith(prefix)).map(([name, value]) => `<Contents><Key>${encodeURIComponent(name).replaceAll('%2F', '/')}</Key><Size>${value.length}</Size></Contents>`).join('');
       response.setHeader('Content-Type', 'application/xml');
       response.end(`<ListBucketResult><IsTruncated>false</IsTruncated>${contents}</ListBucketResult>`);
+    } else if (request.method === 'POST' && url.searchParams.has('delete')) {
+      const expectedMd5 = createHash('md5').update(data).digest('base64');
+      if (request.headers['content-md5'] !== expectedMd5 || request.headers['x-amz-sdk-checksum-algorithm']) {
+        response.statusCode = 400;
+        response.setHeader('Content-Type', 'application/xml');
+        response.end('<Error><Code>InvalidDigest</Code></Error>');
+        return;
+      }
+      for (const [, objectKey] of data.toString().matchAll(/<Key>([^<]+)<\/Key>/g)) objects.delete(objectKey);
+      response.setHeader('Content-Type', 'application/xml');
+      response.end();
     } else if (request.method === 'POST' && url.searchParams.has('uploads')) {
       response.setHeader('Content-Type', 'application/xml');
       response.end('<InitiateMultipartUploadResult><UploadId>test-upload</UploadId></InitiateMultipartUploadResult>');
@@ -101,6 +113,17 @@ describe('native S3 operations', () => {
     const runner = new OperationRunner({}); runners.push(runner);
     expect(await runner.run('delete', { connection, key: 'root/delete.txt', kind: 'file' }).promise).toEqual({ deleted: 1 });
     expect(objects.has('root/delete.txt')).toBe(false);
+  });
+
+  it('deletes a folder using a batch request with the body MD5 required by OSS', async () => {
+    const { connection, objects, requests } = await fixture();
+    objects.set('root/dir/', Buffer.alloc(0));
+    objects.set('root/dir/first.txt', Buffer.from('first'));
+    objects.set('root/dir/nested/视频 (6).txt', Buffer.from('second'));
+    const runner = new OperationRunner({}); runners.push(runner);
+    expect(await runner.run('delete', { connection, key: 'root/dir/', kind: 'folder' }).promise).toEqual({ deleted: 3 });
+    expect([...objects.keys()]).toEqual([]);
+    expect(requests.filter(request => request.includes('?delete')).length).toBe(1);
   });
 
   it('does not report success when the service ignores a delete', async () => {

@@ -3,7 +3,7 @@ import {
   DeleteObjectCommand, DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command,
   PutObjectCommand, UploadPartCommand, UploadPartCopyCommand, type GetObjectCommandOutput, type S3Client,
 } from '@aws-sdk/client-s3';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { link, open, unlink, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, isAbsolute } from 'node:path';
@@ -317,7 +317,20 @@ async function remove(client: S3Client, connection: WorkerConnection, key: strin
       const batch = keys.slice(offset, offset + 1000);
       if (kind === 'file') await client.send(new DeleteObjectCommand({ Bucket: connection.bucket, Key: key }), { abortSignal: signal });
       else {
-        const response = await client.send(new DeleteObjectsCommand({ Bucket: connection.bucket, Delete: { Objects: batch.map(Key => ({ Key })), Quiet: true } }), { abortSignal: signal });
+        const command = new DeleteObjectsCommand({ Bucket: connection.bucket, Delete: { Objects: batch.map(Key => ({ Key })), Quiet: true } });
+        command.middlewareStack.add(next => async args => {
+          const request = args.request;
+          if (!request || typeof request !== 'object' || !('body' in request) || !('headers' in request) || !request.headers || typeof request.headers !== 'object') throw error('INVALID_RESPONSE', 'The S3 delete request has an invalid body.');
+          const body = request.body;
+          if (typeof body !== 'string' && !(body instanceof Uint8Array)) throw error('INVALID_RESPONSE', 'The S3 delete request has an invalid body.');
+          const headers = request.headers as Record<string, string>;
+          for (const header of Object.keys(headers)) {
+            if (header.toLowerCase() === 'x-amz-sdk-checksum-algorithm' || header.toLowerCase().startsWith('x-amz-checksum-')) delete headers[header];
+          }
+          headers['content-md5'] = createHash('md5').update(body).digest('base64');
+          return next(args);
+        }, { name: 'deleteObjectsContentMd5Middleware', step: 'build', priority: 'low' });
+        const response = await client.send(command, { abortSignal: signal });
         if (response.Errors?.length) throw error('DELETE_PARTIAL', message.partialDelete);
       }
       deleted += batch.length;
